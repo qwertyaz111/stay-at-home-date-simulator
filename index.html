@@ -40,7 +40,14 @@
             max-width: calc(100vw - 20px);
         }
 
-        #canvas-container { width: 100%; height: 100%; cursor: move; touch-action: none; position: fixed; top: 0; left: 0; overflow: hidden; }
+        #canvas-container { cursor: move; touch-action: none; position: fixed; inset: 0; overflow: hidden; }
+        /* YouTube iframeはCSS3D(preserve-3d)を使わず、WebGLカメラで投影した
+           テレビ画面の四隅へmatrix3d(ホモグラフィ)で直接貼る。iOS Safari/WKWebViewで
+           preserve-3d配下のiframeだけ合成位置がズレる問題を避けるため。
+           WebGLキャンバス(z-index:2)の下に置くので、人物による遮蔽は従来通り効く。 */
+        #yt-layer { position: absolute; inset: 0; overflow: hidden; z-index: 1; pointer-events: none; }
+        #yt-layer .yt-wrap { position: absolute; left: 0; top: 0; margin: 0; padding: 0; background: #000; overflow: hidden; pointer-events: auto; transform-origin: 0 0; will-change: transform; }
+        #yt-layer iframe { display: block; border: 0; margin: 0; padding: 0; }
 
         @media screen and (max-width: 480px) { 
             :root { --panel-width: calc(100vw - 20px); }
@@ -206,11 +213,6 @@
 </head>
 <body>
 
-<div id="orientation-overlay">
-    <div class="icon">📱</div>
-    <p>スマホを横に持ってください</p>
-</div>
-
 <div id="ui-panel">
     <div class="panel-header" onclick="togglePanel()">
         <h1 class="app-title">🏠お家デートシミュレーター</h1>
@@ -248,10 +250,6 @@
             <div class="section-header"><strong>配置設定</strong></div>
             <input type="hidden" id="sittingMode" value="bench">
 
-            <div id="distance-container" class="input-item">
-                <span class="hint">二人の距離 (間隔)<span id="distance-val"></span></span>
-                <input type="range" id="sittingDistance" min="0.3" max="1.5" step="0.01" value="0.75" oninput="updateScene()">
-            </div>
             <div class="input-item" style="margin-top: 5px;">
                 <span class="hint">部屋の明るさ (照明)</span>
                 <input type="range" id="ambientLight" min="0.0" max="2.5" step="0.05" value="2.5" oninput="updateScene()">
@@ -312,18 +310,20 @@
     })();
 </script>
 <div class="crosshair" id="crosshair" style="display:none;"></div>
-<div id="canvas-container"></div>
+<div id="canvas-container"><div id="yt-layer"></div></div>
 
 <script type="module">
     import * as THREE from 'three';
-    import { CSS3DRenderer, CSS3DObject } from 'three/addons/renderers/CSS3DRenderer.js';
 
     let scene, camera, renderer, clock;
-    let cssRenderer, youtubeObject, ambientLight, gridHelper, tvLight;
+    let youtubeWrap = null, ambientLight, gridHelper, tvLight;
     let personA, personB, furnitureGroup, stageGroup, tvGroup;
     let currentView = '3rd';
     let rotation = { x: 0, y: 0 }, camDist = 2.5, isDragging = false, previousTouch = null;
     let initialPinchDist = null;
+    let userAdjustedZoom = false;
+    let userDraggedView = false;
+    let lastContainerW = 0, lastContainerH = 0;
 
     let videoTexture, tvScreenMesh, videoActive = false;
     let currentVideoId = '';
@@ -331,25 +331,44 @@
 
     const CHAIR_HEIGHT = 0.42;
     const TV_Z = 1.8, TV_BOARD_H = 0.3, TV_W = 1.2, TV_H = 0.7, TV_D = 0.05;
+    // 画面は枠の内側に16:9で収める（左右ベゼル各2cm、上下は残り）
+    const TV_SCREEN_W = TV_W - 0.04;
+    const TV_SCREEN_H = TV_SCREEN_W * 9 / 16;
 
-    function checkOrientationOverlay() {
-        const panel = document.getElementById('ui-panel');
-        const overlay = document.getElementById('orientation-overlay');
-        const isCollapsed = panel.classList.contains('collapsed');
-        const isPortrait = window.innerHeight > window.innerWidth;
-
-        if (isCollapsed && isPortrait) {
-            overlay.style.display = 'flex';
+    // 縦向きでも横に持たなくて済むよう、縦長画面ではFOVを広げて少し引く。
+    // 横向き（aspect>=1）は従来通り FOV50・距離2.5m。ユーザーがズームしたら距離は上書きしない。
+    function applyResponsiveFraming() {
+        if (!camera) return;
+        const aspect = camera.aspect || (window.innerWidth / window.innerHeight);
+        if (aspect >= 1) {
+            camera.fov = 50;
+            if (!userAdjustedZoom) camDist = 2.9; // 横向きでも名前ラベルが切れない距離
+            if (!userDraggedView && currentView === '3rd') { rotation.x = 0.28; rotation.y = Math.PI - 0.55; }
         } else {
-            overlay.style.display = 'none';
+            // 初期は斜め後ろ（ソファ背面が手前、テレビが奥に見える構図）
+            if (!userDraggedView && currentView === '3rd') { rotation.x = 0.28; rotation.y = Math.PI - 0.55; }
+            camera.fov = Math.min(68, 50 * Math.pow(1 / aspect, 0.38));
+            if (!userAdjustedZoom) {
+                // ソファ幅1.5m＋名前ラベルが収まる半幅0.92mを確保する距離
+                const fitDist = 0.92 / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * aspect);
+                camDist = Math.max(2.5, Math.min(5, fitDist));
+            }
         }
+        camera.updateProjectionMatrix();
+    }
+
+    // 寸法の単一の真実：コンテナのclientWidth/clientHeight（整数CSSピクセル）。
+    // getBoundingClientRect（小数）・innerWidth・visualViewportを混ぜると
+    // iOSでWebGLとiframeの基準が食い違うため、ここ以外から寸法を取らない。
+    function containerSize() {
+        const container = document.getElementById('canvas-container');
+        return { width: container.clientWidth, height: container.clientHeight };
     }
 
     function init() {
         const container = document.getElementById('canvas-container');
-        const rect = container.getBoundingClientRect();
-        const width = rect.width;
-        const height = rect.height;
+        const { width, height } = containerSize();
+        lastContainerW = width; lastContainerH = height;
 
         scene = new THREE.Scene();
         scene.background = new THREE.Color(0xffffff);
@@ -366,14 +385,6 @@
         renderer.domElement.style.zIndex = '2';
         renderer.domElement.style.pointerEvents = 'none';
 
-        cssRenderer = new CSS3DRenderer();
-        cssRenderer.setSize(width, height);
-        cssRenderer.domElement.style.position = 'absolute';
-        cssRenderer.domElement.style.top = '0';
-        cssRenderer.domElement.style.left = '0';
-        cssRenderer.domElement.style.zIndex = '1';
-
-        container.appendChild(cssRenderer.domElement);
         container.appendChild(renderer.domElement);
 
         ambientLight = new THREE.HemisphereLight(0xffffff, 0x888888, 2.5);
@@ -405,6 +416,7 @@
 
         window.addEventListener('resize', onWindowResize);
         window.addEventListener('orientationchange', () => setTimeout(onWindowResize, 300));
+        if (window.visualViewport) window.visualViewport.addEventListener('resize', onWindowResize);
         
         window.updateScene = updateScene;
         window.switchView = switchView;
@@ -416,7 +428,6 @@
             const text = document.getElementById('toggle-text');
             panel.classList.toggle('collapsed');
             text.innerText = panel.classList.contains('collapsed') ? '設定を表示' : '閉じる';
-            checkOrientationOverlay();
         };
 
         document.querySelectorAll('#ui-panel input, #ui-panel select').forEach(element => {
@@ -429,8 +440,8 @@
             });
         });
 
+        applyResponsiveFraming();
         updateScene();
-        checkOrientationOverlay();
         animate();
     }
 
@@ -466,70 +477,117 @@
         updateScene();
     }
 
+    const YT_PIXEL_W = 640, YT_PIXEL_H = 360;
+    // テレビ画面（iframeを貼る平面）の中心と四隅。画面はソファ側(-z)を向く。
+    // iframe左上→(+x,+y)、右上→(-x,+y)、右下→(-x,-y)、左下→(+x,-y)
+    const TV_SCREEN_CENTER_Y = TV_BOARD_H + TV_H / 2 + 0.05;
+    const TV_SCREEN_Z = TV_Z - TV_D / 2 - 0.011;
+    const TV_SCREEN_CORNERS = [
+        [ TV_SCREEN_W / 2, TV_SCREEN_CENTER_Y + TV_SCREEN_H / 2, TV_SCREEN_Z],
+        [-TV_SCREEN_W / 2, TV_SCREEN_CENTER_Y + TV_SCREEN_H / 2, TV_SCREEN_Z],
+        [-TV_SCREEN_W / 2, TV_SCREEN_CENTER_Y - TV_SCREEN_H / 2, TV_SCREEN_Z],
+        [ TV_SCREEN_W / 2, TV_SCREEN_CENTER_Y - TV_SCREEN_H / 2, TV_SCREEN_Z],
+    ];
+
     function updateYoutubeIframe() {
         if (!videoActive || !currentVideoId || currentVideoId === loadedVideoId) return;
 
-        if (youtubeObject) {
-            if (youtubeObject.element && youtubeObject.element.parentNode) {
-                youtubeObject.element.parentNode.removeChild(youtubeObject.element);
-            }
-            youtubeObject.removeFromParent();
-            youtubeObject = null;
-        }
+        if (youtubeWrap) { youtubeWrap.remove(); youtubeWrap = null; }
 
         const wrapper = document.createElement('div');
-        const pixelW = 640, pixelH = 360;
-        wrapper.style.width = pixelW + 'px';
-        wrapper.style.height = pixelH + 'px';
-        wrapper.style.background = '#000';
-        wrapper.style.overflow = 'hidden';
-        wrapper.style.boxSizing = 'border-box';
-        wrapper.style.pointerEvents = 'auto';
+        wrapper.className = 'yt-wrap';
+        wrapper.style.width = YT_PIXEL_W + 'px';
+        wrapper.style.height = YT_PIXEL_H + 'px';
+        wrapper.style.visibility = 'hidden';
 
         const iframe = document.createElement('iframe');
+        iframe.width = YT_PIXEL_W;
+        iframe.height = YT_PIXEL_H;
+        iframe.style.width = YT_PIXEL_W + 'px';
+        iframe.style.height = YT_PIXEL_H + 'px';
         // 自動再生ポリシーに適合させるため mute=1 に設定
         iframe.src = `https://www.youtube.com/embed/${currentVideoId}?autoplay=1&mute=1&loop=1&playlist=${currentVideoId}&controls=1&modestbranding=1&rel=0&playsinline=1&enablejsapi=1`;
-        iframe.style.width = '100%';
-        iframe.style.height = '100%';
-        iframe.style.border = '0';
-        iframe.style.position = 'absolute';
-        iframe.style.top = '0';
-        iframe.style.left = '0';
         iframe.setAttribute('allow', 'autoplay; encrypted-media');
         wrapper.appendChild(iframe);
 
-        const obj = new CSS3DObject(wrapper);
-        const screenW = TV_W - 0.04, screenH = TV_H - 0.04;
-        
-        obj.scale.set(screenW / pixelW, screenH / pixelH, 1);
-        obj.position.set(0, TV_BOARD_H + TV_H / 2 + 0.05, TV_Z - TV_D / 2 - 0.001);
-        obj.rotation.y = Math.PI;
-        
-        tvGroup.add(obj);
-        youtubeObject = obj;
+        document.getElementById('yt-layer').appendChild(wrapper);
+        youtubeWrap = wrapper;
         loadedVideoId = currentVideoId;
 
         if (tvScreenMesh) {
             tvScreenMesh.material = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, blending: THREE.NoBlending });
         }
+        updateYoutubeOverlay();
+    }
+
+    // (x,y)->(X,Y) の対応4点からホモグラフィ h[0..7] を解く（h8=1）
+    function solveHomography(src, dst) {
+        const A = [], b = [];
+        for (let i = 0; i < 4; i++) {
+            const [x, y] = src[i], [X, Y] = dst[i];
+            A.push([x, y, 1, 0, 0, 0, -X * x, -X * y]); b.push(X);
+            A.push([0, 0, 0, x, y, 1, -Y * x, -Y * y]); b.push(Y);
+        }
+        for (let col = 0; col < 8; col++) {
+            let piv = col;
+            for (let r = col + 1; r < 8; r++) if (Math.abs(A[r][col]) > Math.abs(A[piv][col])) piv = r;
+            if (Math.abs(A[piv][col]) < 1e-12) return null;
+            [A[col], A[piv]] = [A[piv], A[col]]; [b[col], b[piv]] = [b[piv], b[col]];
+            for (let r = 0; r < 8; r++) {
+                if (r === col) continue;
+                const f = A[r][col] / A[col][col];
+                for (let c = col; c < 8; c++) A[r][c] -= f * A[col][c];
+                b[r] -= f * b[col];
+            }
+        }
+        return A.map((row, i) => b[i] / row[i]);
+    }
+
+    // WebGLと同じカメラ・同じコンテナ寸法で画面四隅を投影し、iframeをその四角形へ貼る。
+    // カメラ移動・FOV変更・リサイズ・回転のたびに毎フレーム再計算するのでズレが残らない。
+    const _ytV = new THREE.Vector3();
+    function updateYoutubeOverlay() {
+        if (!youtubeWrap || !camera) return;
+        // テレビの裏側から見ている／画面平面より後ろにカメラがある場合は隠す
+        // （iframeはWebGLの下にあるが、枠の裏から透けて見えるのを防ぐ）
+        if (camera.position.z >= TV_SCREEN_Z) {
+            youtubeWrap.style.visibility = 'hidden';
+            window.__ytDebug = { visible: false, corners: null };
+            return;
+        }
+        const { width, height } = containerSize();
+        camera.updateMatrixWorld();
+        const dst = [];
+        for (const [x, y, z] of TV_SCREEN_CORNERS) {
+            _ytV.set(x, y, z).applyMatrix4(camera.matrixWorldInverse);
+            if (_ytV.z >= -0.05) { // カメラの後ろ／近すぎる
+                youtubeWrap.style.visibility = 'hidden';
+                window.__ytDebug = { visible: false, corners: null };
+                return;
+            }
+            _ytV.set(x, y, z).project(camera);
+            dst.push([(_ytV.x * 0.5 + 0.5) * width, (-_ytV.y * 0.5 + 0.5) * height]);
+        }
+        const src = [[0, 0], [YT_PIXEL_W, 0], [YT_PIXEL_W, YT_PIXEL_H], [0, YT_PIXEL_H]];
+        const h = solveHomography(src, dst);
+        if (!h) { youtubeWrap.style.visibility = 'hidden'; return; }
+        // CSS matrix3dは列優先。X=(h0x+h1y+h2)/w, Y=(h3x+h4y+h5)/w, w=h6x+h7y+1
+        youtubeWrap.style.transform =
+            `matrix3d(${h[0]},${h[3]},0,${h[6]},${h[1]},${h[4]},0,${h[7]},0,0,1,0,${h[2]},${h[5]},0,1)`;
+        youtubeWrap.style.visibility = 'visible';
+        window.__ytDebug = { visible: true, corners: dst, width, height };
     }
 
     function onWindowResize() {
-        const container = document.getElementById('canvas-container');
-        if (!container) return;
-        const rect = container.getBoundingClientRect();
-        const width = rect.width;
-        const height = rect.height;
-
+        if (!camera || !renderer) return;
+        const { width, height } = containerSize();
+        if (!width || !height) return;
+        lastContainerW = width; lastContainerH = height;
         camera.aspect = width / height;
-        camera.updateProjectionMatrix();
-        
+        applyResponsiveFraming();
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         renderer.setSize(width, height);
-        if (cssRenderer) {
-            cssRenderer.setSize(width, height);
-        }
-
-        checkOrientationOverlay();
+        updateYoutubeOverlay();
     }
 
     function swapAB() {
@@ -551,31 +609,42 @@
         const tvFrameMat = new THREE.MeshPhongMaterial({ color: 0x1a1a1a }); 
         const tvScreenMat = new THREE.MeshPhongMaterial({ map: videoTexture, color: 0xffffff }); 
 
+        // ソファ：座り抱っこ試作のふたり用ソファ（幅1.5m×奥行き0.82m、座面奥行き0.54m、
+        // 座面高0.42m、背もたれ上端0.82m、肘掛け上端0.60m・幅0.15m、既存色）。
+        // 各部品は体積が重ならないよう面で接するだけの寸法。背面は全幅・床近くまでの連続パネル。
+        // 配置は背クッション前面が従来ソファの背もたれ前面(z=-0.20)に合うよう z+0.20 ずらし、
+        // 座る位置(z=0)・座面高は従来通りでポーズを変えない。
         const sofaGroup = new THREE.Group();
-        const sofaWidth = 2.0;
-        const sofaDepth = 0.7;
-        const seatThickness = 0.15;
-        const backHeight = 0.5;
-
-        const seat = new THREE.Mesh(new THREE.BoxGeometry(sofaWidth, seatThickness, sofaDepth), cushionMat);
-        seat.position.y = CHAIR_HEIGHT - seatThickness / 2;
-        sofaGroup.add(seat);
-
-        const back = new THREE.Mesh(new THREE.BoxGeometry(sofaWidth, backHeight, 0.15), sofaMat);
-        back.position.set(0, CHAIR_HEIGHT + backHeight / 2 - seatThickness, -sofaDepth / 2 + 0.075);
-        sofaGroup.add(back);
-
-        const armWidth = 0.15;
-        const armHeight = 0.25;
+        sofaGroup.position.z = 0.20;
+        const sofaWidth = 1.5;
+        const sofaDepth = 0.82;
+        const sofaFrontZ = 0.14;
+        const sofaCenterZ = sofaFrontZ - sofaDepth / 2;
+        const legMat = new THREE.MeshPhongMaterial({ color: 0x6b5a4a });
+        const sofaBox = (w, h, d, mat, x, y, z) => {
+            const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+            m.position.set(x, y, z);
+            sofaGroup.add(m);
+            return m;
+        };
+        // 背パネル（全幅、床近くから上端0.82まで）
+        sofaBox(sofaWidth, 0.76, 0.14, sofaMat, 0, 0.44, -0.61);
+        // 土台（肘掛けの間、短い脚の上、座面クッションの下）
+        sofaBox(sofaWidth - 0.304, 0.21, 0.66, sofaMat, 0, 0.165, -0.21);
+        // 脚
+        [-1, 1].forEach(sx => [-1, 1].forEach(sz => {
+            sofaBox(0.05, 0.06, 0.05, legMat,
+                sx * (sofaWidth / 2 - 0.09), 0.03, sofaCenterZ + sz * (sofaDepth / 2 - 0.09));
+        }));
+        // 座面クッション（上面＝座面高0.42）
+        sofaBox(sofaWidth - 0.304, 0.15, 0.54, cushionMat, 0, CHAIR_HEIGHT - 0.075, sofaFrontZ - 0.27);
+        // 背クッション（前面z=-0.40、上端0.82）
+        sofaBox(sofaWidth - 0.304, 0.55, 0.14, cushionMat, 0, 0.545, -0.47);
+        // 肘掛け（幅0.15、上端0.60）
         [-1, 1].forEach(side => {
-            const arm = new THREE.Mesh(new THREE.BoxGeometry(armWidth, armHeight, sofaDepth), sofaMat);
-            arm.position.set(side * (sofaWidth / 2 - armWidth / 2), CHAIR_HEIGHT + armHeight / 2 - seatThickness, 0);
-            sofaGroup.add(arm);
+            sofaBox(0.15, 0.54, 0.68, sofaMat,
+                side * (sofaWidth / 2 - 0.075), 0.33, -0.20);
         });
-
-        const base = new THREE.Mesh(new THREE.BoxGeometry(sofaWidth, CHAIR_HEIGHT - seatThickness, sofaDepth - 0.05), sofaMat);
-        base.position.y = (CHAIR_HEIGHT - seatThickness) / 2;
-        sofaGroup.add(base);
 
         furnitureGroup.add(sofaGroup);
 
@@ -592,8 +661,8 @@
         tvFrame.position.set(0, boardH + tvH / 2 + 0.05, tvZ);
         tvGroup.add(tvFrame);
 
-        tvScreenMesh = new THREE.Mesh(new THREE.BoxGeometry(tvW - 0.04, tvH - 0.04, 0.01), tvScreenMat);
-        tvScreenMesh.position.set(0, boardH + tvH / 2 + 0.05, tvZ - tvD / 2 - 0.001);
+        tvScreenMesh = new THREE.Mesh(new THREE.BoxGeometry(TV_SCREEN_W, TV_SCREEN_H, 0.01), tvScreenMat);
+        tvScreenMesh.position.set(0, boardH + tvH / 2 + 0.05, tvZ - tvD / 2 - 0.005);
         tvGroup.add(tvScreenMesh);
 
         const standW = 0.3, standH = 0.05, standD = 0.25;
@@ -683,8 +752,9 @@
         ctx.fillText(`${displayName} (${heightCm.toFixed(1)}cm)`, 256, 64);
         const spriteMaterial = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas) });
         const sprite = new THREE.Sprite(spriteMaterial);
-        sprite.scale.set(1.5, 0.38, 1); 
-        sprite.position.y = CHAIR_HEIGHT + localEyeY + headH + 0.3; 
+        sprite.scale.set(1.1, 0.28, 1);
+        sprite.position.x = (role === 'A' ? -0.30 : 0.30);
+        sprite.position.y = CHAIR_HEIGHT + localEyeY + headH + 0.3;
         group.add(sprite);
         group.nameTag = sprite;
 
@@ -735,7 +805,6 @@
     function updateScene() {
         const mode = document.getElementById('sittingMode').value;
         const hA = parseFloat(document.getElementById('heightA').value)||158, hB = parseFloat(document.getElementById('heightB').value)||171.5;
-        let dist = parseFloat(document.getElementById('sittingDistance').value) || 0.75;
 
         const lightVal = parseFloat(document.getElementById('ambientLight').value);
         const safeLightVal = isNaN(lightVal) ? 2.5 : lightVal;
@@ -778,8 +847,16 @@
         personA.headParts.rotation.set(0, 0, 0);
         personB.headParts.rotation.set(0, 0, 0);
 
-        const bodyMinDist = (personA.userData.torsoW + personB.userData.torsoW) * 0.5;
-        let safeDist = Math.max(dist, bodyMinDist);
+        // 二人の距離は自動最適化：胴体・肩・頭がぶつからず、カップルらしく近い間隔。
+        // 胴体の隙間14cm／肩同士3cm／頭同士6cm のうち最大を採り、ソファ座面内（内幅約1.20m）に収める。
+        const wA = personA.userData.torsoW, wB = personB.userData.torsoW;
+        const optimalDist = Math.max(
+            (wA + wB) * 0.5 + 0.14,
+            (wA + wB) * 0.75 + 0.03,
+            personA.headRadius + personB.headRadius + 0.06
+        );
+        const sofaMaxDist = Math.max(0.3, 1.20 - (wA + wB) * 0.5);
+        let safeDist = Math.min(optimalDist, sofaMaxDist);
         
         let displayDist = safeDist;
 
@@ -794,7 +871,6 @@
         shortestDist = displayDist - (widthHalfA + widthHalfB);
         shortestDist = Math.max(0, shortestDist);
 
-        document.getElementById('distance-val').innerText = ` (${Math.round(shortestDist * 100)}cm)`;
 
         if (personA && personB) {
             personA.headParts.visible = true;
@@ -819,6 +895,11 @@
 
     function animate() {
         requestAnimationFrame(animate);
+        // Safariのツールバー出没や回転でコンテナ寸法が変わったら即座に同期する
+        const _c = document.getElementById('canvas-container');
+        if (_c && (_c.clientWidth !== lastContainerW || _c.clientHeight !== lastContainerH)) {
+            onWindowResize();
+        }
 
         if (videoActive && tvLight) {
             const time = Date.now() * 0.003;
@@ -885,11 +966,12 @@
     }
 
         renderer.render(scene, camera);
-        if (cssRenderer) cssRenderer.render(scene, camera);
+        updateYoutubeOverlay();
     }
 
     function setupControls() {
         const move = (dx, dy) => {
+            userDraggedView = true;
             rotation.y -= dx * 0.005; rotation.x -= dy * 0.005;
             rotation.x = ((typeof currentView === 'undefined' || currentView === '3rd')) ? Math.max(-Math.PI * 0.499, Math.min(Math.PI * 0.499, rotation.x)) : rotation.x;
         };
@@ -904,6 +986,7 @@
         window.addEventListener('wheel', e => {
             if(e.target.closest('#ui-panel')) return;
             if (currentView === '3rd') {
+                userAdjustedZoom = true;
                 camDist += e.deltaY * 0.002;
                 camDist = Math.max(0.5, Math.min(10, camDist));
             } else {
@@ -943,6 +1026,7 @@
                 );
                 const diff = currentDist - initialPinchDist;
                 if (currentView === '3rd') {
+                    userAdjustedZoom = true;
                     camDist -= diff * 0.005;
                     camDist = Math.max(0.5, Math.min(10, camDist));
                 } else {
@@ -958,11 +1042,11 @@
     function switchView() {
         const order = ['3rd', 'A', 'B'];
         currentView = order[(order.indexOf(currentView) + 1) % order.length];
-        rotation.x = 0; rotation.y = 0; 
-        if (camera) {
-            camera.fov = 50;
-            camera.updateProjectionMatrix();
-        }
+        rotation.x = 0; rotation.y = 0;
+        userAdjustedZoom = false;
+        userDraggedView = false;
+        if (currentView !== '3rd') { rotation.x = 0; rotation.y = 0; }
+        applyResponsiveFraming();
         updateScene();
     }
 
