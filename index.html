@@ -989,10 +989,6 @@
                 userAdjustedZoom = true;
                 camDist += e.deltaY * 0.002;
                 camDist = Math.max(0.5, Math.min(10, camDist));
-            } else {
-                camera.fov += e.deltaY * 0.05;
-                camera.fov = Math.max(20, Math.min(100, camera.fov));
-                camera.updateProjectionMatrix();
             }
         }, { passive: true });
 
@@ -1029,10 +1025,6 @@
                     userAdjustedZoom = true;
                     camDist -= diff * 0.005;
                     camDist = Math.max(0.5, Math.min(10, camDist));
-                } else {
-                    camera.fov -= diff * 0.1;
-                    camera.fov = Math.max(20, Math.min(100, camera.fov));
-                    camera.updateProjectionMatrix();
                 }
                 initialPinchDist = currentDist;
             }
