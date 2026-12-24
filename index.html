@@ -41,13 +41,6 @@
         }
 
         #canvas-container { cursor: move; touch-action: none; position: fixed; inset: 0; overflow: hidden; }
-        /* YouTube iframeはCSS3D(preserve-3d)を使わず、WebGLカメラで投影した
-           テレビ画面の四隅へmatrix3d(ホモグラフィ)で直接貼る。iOS Safari/WKWebViewで
-           preserve-3d配下のiframeだけ合成位置がズレる問題を避けるため。
-           WebGLキャンバス(z-index:2)の下に置くので、人物による遮蔽は従来通り効く。 */
-        #yt-layer { position: absolute; inset: 0; overflow: hidden; z-index: 1; pointer-events: none; }
-        #yt-layer .yt-wrap { position: absolute; left: 0; top: 0; margin: 0; padding: 0; background: #000; overflow: hidden; pointer-events: auto; transform-origin: 0 0; will-change: transform; }
-        #yt-layer iframe { display: block; border: 0; margin: 0; padding: 0; }
 
         @media screen and (max-width: 480px) { 
             :root { --panel-width: calc(100vw - 20px); }
@@ -128,8 +121,36 @@
         .switch-btn:active { background: #000; transform: scale(0.98); }
         .swap-btn { margin-bottom: 5px; }
 
-        .yt-play-btn { width: auto; padding: 8px 14px; background: #ff0000; color: white; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 13px; white-space: nowrap; box-sizing: border-box; height: 38px; transition: background 0.2s; }
-        .yt-play-btn:active { background: #cc0000; }
+        /* ===== プレイヤー（聞こえ方シミュレーターと同じ形） ===== */
+        .player { margin: 6px 0 10px; padding: 10px 12px 8px; background: #fff; border: 1px solid #e5e5e5; border-radius: 12px; }
+        .player .fname { font-size: 11px; color: #777; margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 15px; }
+        .seek-wrap { position: relative; height: 18px; display: flex; align-items: center; }
+        .seek-wrap input[type=range].seek {
+            -webkit-appearance: none; appearance: none; width: 100%; height: 18px; margin: 0; padding: 0;
+            background: transparent; border: none; cursor: pointer; touch-action: none; --pct: 0%; accent-color: #f00;
+        }
+        .seek::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, #f00 var(--pct), #d9d9d9 var(--pct)); }
+        .seek::-moz-range-track { height: 4px; border-radius: 2px; background: #d9d9d9; }
+        .seek::-moz-range-progress { height: 4px; border-radius: 2px; background: #f00; }
+        .seek::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 0; height: 0; border-radius: 50%; background: #f00; margin-top: -4px; transition: width .12s, height .12s, margin .12s; }
+        .seek::-moz-range-thumb { width: 0; height: 0; border: none; border-radius: 50%; background: #f00; }
+        .seek-wrap:hover .seek::-webkit-slider-thumb, .seek.dragging::-webkit-slider-thumb { width: 12px; height: 12px; margin-top: -4px; }
+        .seek-wrap:hover .seek::-webkit-slider-runnable-track, .seek.dragging::-webkit-slider-runnable-track { height: 6px; }
+        .seek-wrap:hover .seek::-webkit-slider-thumb, .seek.dragging::-webkit-slider-thumb { margin-top: -3px; }
+        .seek-wrap:hover .seek::-moz-range-thumb, .seek.dragging::-moz-range-thumb { width: 12px; height: 12px; }
+        @media (hover: none) {
+            .seek::-webkit-slider-thumb { width: 12px; height: 12px; margin-top: -4px; }
+            .seek::-moz-range-thumb { width: 12px; height: 12px; }
+        }
+        .seek:disabled { cursor: not-allowed; opacity: .5; }
+        .player-ctrl { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+        .pbtn { width: 38px; height: 38px; flex: none; border-radius: 50%; border: none; background: #333; color: #fff; font-size: 15px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: .15s; -webkit-tap-highlight-color: transparent; padding: 0; }
+        .pbtn:active { transform: scale(.94); background: #000; }
+        .pbtn.sub { background: #eee; color: #333; }
+        .pbtn:disabled { opacity: .4; cursor: not-allowed; }
+        .ptime { font-size: 12px; color: #555; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .pvol { margin-left: auto; display: flex; align-items: center; gap: 4px; font-size: 13px; }
+        .pvol input[type=range] { width: 70px; padding: 0; border: none; background: transparent; }
 
         .share-btn { 
             width: 100%; padding: 12px; background: #000; color: white; border: none; border-radius: 10px; 
@@ -255,11 +276,20 @@
                 <input type="range" id="ambientLight" min="0.0" max="2.5" step="0.05" value="2.5" oninput="updateScene()">
             </div>
             <div class="input-item" style="margin-top: 5px;">
-                <span class="hint">テレビのYouTube URL</span>
-                <div class="input-row" style="gap: 6px; align-items: center;">
-                    <input type="text" id="youtubeUrl" placeholder="https://www.youtube.com/watch?v=..." oninput="handleYoutubeUrlInput()">
-                    <button class="yt-play-btn" onclick="handleYoutubeUrlInput()">再生</button>
+                <span class="hint">テレビの動画（端末内のファイル）</span>
+                <input type="file" id="localVideoFile" accept="video/*" onchange="handleLocalVideoFile(this)">
+                <div id="playerBox" class="player">
+                    <div class="fname" id="fname">ファイルが選ばれていません</div>
+                    <div class="seek-wrap"><input type="range" class="seek" id="seek" min="0" max="1000" value="0" step="1" disabled aria-label="再生位置"></div>
+                    <div class="player-ctrl">
+                        <button id="pPlay" class="pbtn" disabled aria-label="再生/一時停止" onclick="toggleLocalVideo()">▶</button>
+                        <button id="pStop" class="pbtn sub" disabled aria-label="停止" onclick="stopLocalVideo()">■</button>
+                        <span class="ptime"><span id="tCur">0:00</span> / <span id="tDur">0:00</span></span>
+                        <span class="pvol" title="再生音量"><span id="pVolIcon">🔊</span><input type="range" id="pVol" min="0" max="100" value="100" aria-label="音量"></span>
+                    </div>
                 </div>
+                <label class="checkbox-container" style="margin-top: 0;"><input type="checkbox" id="localVideoLoop" checked onchange="handleLocalVideoLoop(this)">ループ再生</label>
+                <span class="hint" id="localVideoStatus" style="margin-top: 4px;">動画はアップロードされません</span>
             </div>
         </div>
 
@@ -310,13 +340,13 @@
     })();
 </script>
 <div class="crosshair" id="crosshair" style="display:none;"></div>
-<div id="canvas-container"><div id="yt-layer"></div></div>
+<div id="canvas-container"></div>
 
 <script type="module">
     import * as THREE from 'three';
 
     let scene, camera, renderer, clock;
-    let youtubeWrap = null, ambientLight, gridHelper, tvLight;
+    let ambientLight, gridHelper, tvLight;
     let personA, personB, furnitureGroup, stageGroup, tvGroup;
     let currentView = '3rd';
     let rotation = { x: 0, y: 0 }, camDist = 2.5, isDragging = false, previousTouch = null;
@@ -326,8 +356,9 @@
     let lastContainerW = 0, lastContainerH = 0;
 
     let videoTexture, tvScreenMesh, videoActive = false;
-    let currentVideoId = '';
-    let loadedVideoId = '';
+    let localVideoEl = null, localVideoUrl = '', localVideoTexture = null;
+    let localVideoReserved = false; // 設定を閉じたら再生する予約
+    let localVideoName = '', localVideoSeeking = false;
 
     const CHAIR_HEIGHT = 0.42;
     const TV_Z = 1.8, TV_BOARD_H = 0.3, TV_W = 1.2, TV_H = 0.7, TV_D = 0.05;
@@ -359,7 +390,7 @@
 
     // 寸法の単一の真実：コンテナのclientWidth/clientHeight（整数CSSピクセル）。
     // getBoundingClientRect（小数）・innerWidth・visualViewportを混ぜると
-    // iOSでWebGLとiframeの基準が食い違うため、ここ以外から寸法を取らない。
+    // 寸法の基準をここに統一し、ここ以外から寸法を取らない。
     function containerSize() {
         const container = document.getElementById('canvas-container');
         return { width: container.clientWidth, height: container.clientHeight };
@@ -422,12 +453,25 @@
         window.switchView = switchView;
         window.swapAB = swapAB;
         window.shareToX = shareToX;
-        window.handleYoutubeUrlInput = handleYoutubeUrlInput;
+        window.handleLocalVideoFile = handleLocalVideoFile;
+        window.toggleLocalVideo = toggleLocalVideo;
+        window.stopLocalVideo = stopLocalVideo;
+        window.handleLocalVideoLoop = handleLocalVideoLoop;
         window.togglePanel = () => {
             const panel = document.getElementById('ui-panel');
             const text = document.getElementById('toggle-text');
             panel.classList.toggle('collapsed');
-            text.innerText = panel.classList.contains('collapsed') ? '設定を表示' : '閉じる';
+            const collapsed = panel.classList.contains('collapsed');
+            text.innerText = collapsed ? '設定を表示' : '閉じる';
+            // 二重奏式: 設定を閉じたら予約した動画の再生開始、開いたら一時停止。
+            if (collapsed) {
+                if (localVideoReserved) startLocalVideoPlayback();
+            } else if (localVideoEl && !localVideoEl.paused && !localVideoEl.ended) {
+                localVideoEl.pause();
+                localVideoReserved = true;
+                setLocalVideoStatus('一時停止中（設定を閉じると再開されます）');
+                updateLocalVideoButtons();
+            }
         };
 
         document.querySelectorAll('#ui-panel input, #ui-panel select').forEach(element => {
@@ -455,127 +499,281 @@
         videoTexture = new THREE.CanvasTexture(canvas);
     }
 
-    function extractVideoId(url) {
-        if (!url) return '';
-        const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=|shorts\/)([^#\&\?]*).*/;
-        const match = url.match(regExp);
-        return (match && match[2].length === 11) ? match[2] : '';
+    // 端末内の動画ファイルだけを再生する（アップロードなし、Object URL使用）。
+    // テレビ画面メッシュにVideoTextureで貼るので、人物・ソファによる自然な遮蔽が効く。
+    function setLocalVideoStatus(msg) {
+        const el = document.getElementById('localVideoStatus');
+        if (el) el.textContent = msg;
     }
 
-    function handleYoutubeUrlInput() {
-        const url = document.getElementById('youtubeUrl').value;
-        const videoId = extractVideoId(url);
-        if (videoId && videoId !== currentVideoId) {
-            currentVideoId = videoId;
-            loadYoutubeVideo(videoId);
+    const fmtTime = sec => {
+        if (!isFinite(sec) || sec < 0) sec = 0;
+        sec = Math.floor(sec);
+        const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), ss = sec % 60;
+        return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(ss).padStart(2, '0');
+    };
+
+    function updateLocalVideoButtons() {
+        const ready = !!(localVideoEl && localVideoUrl);
+        const dur = ready && isFinite(localVideoEl.duration) ? localVideoEl.duration : 0;
+        const cur = ready ? localVideoEl.currentTime : 0;
+        const playing = ready && !localVideoEl.paused && !localVideoEl.ended;
+        const pPlay = document.getElementById('pPlay');
+        const pStop = document.getElementById('pStop');
+        const seek = document.getElementById('seek');
+        if (pPlay) { pPlay.disabled = !ready; pPlay.textContent = playing ? '⏸' : '▶'; }
+        if (pStop) pStop.disabled = !ready;
+        if (seek) {
+            seek.disabled = !ready || !dur;
+            if (!localVideoSeeking) {
+                const v = dur ? (cur / dur) * 1000 : 0;
+                seek.value = v;
+                seek.style.setProperty('--pct', (v / 10) + '%');
+            }
         }
+        const tCur = document.getElementById('tCur');
+        const tDur = document.getElementById('tDur');
+        if (tCur) tCur.textContent = fmtTime(localVideoSeeking && seek ? (+seek.value / 1000) * dur : cur);
+        if (tDur) tDur.textContent = fmtTime(dur);
+        const icon = document.getElementById('pVolIcon');
+        if (icon) icon.textContent = (ready && localVideoEl.muted) || +document.getElementById('pVol').value === 0 ? '🔇' : '🔊';
     }
 
-    function loadYoutubeVideo(videoId) {
+    function applyLocalVideoTexture() {
+        if (!localVideoEl || !tvScreenMesh) return;
+        if (localVideoTexture) localVideoTexture.dispose();
+        localVideoTexture = new THREE.VideoTexture(localVideoEl);
+        localVideoTexture.colorSpace = THREE.SRGBColorSpace;
+        localVideoTexture.minFilter = THREE.LinearFilter;
+        localVideoTexture.magFilter = THREE.LinearFilter;
+        localVideoTexture.generateMipmaps = false;
+        const blackMat = new THREE.MeshBasicMaterial({ color: 0x0a0a0a });
+        const screenMat = new THREE.MeshBasicMaterial({ map: localVideoTexture });
+        // BoxGeometryの面順: +x, -x, +y, -y, +z, -z。画面はソファ側(-z)だけに貼る。
+        tvScreenMesh.material = [blackMat, blackMat, blackMat, blackMat, blackMat, screenMat];
+        // アスペクト比を歪ませず画面内に収める（余白は黒い画面のまま）
+        const videoAspect = localVideoEl.videoWidth / localVideoEl.videoHeight;
+        const screenAspect = TV_SCREEN_W / TV_SCREEN_H;
+        if (videoAspect > screenAspect) {
+            tvScreenMesh.scale.set(1, screenAspect / videoAspect, 1);
+        } else {
+            tvScreenMesh.scale.set(videoAspect / screenAspect, 1, 1);
+        }
         videoActive = true;
-        updateYoutubeIframe();
         updateScene();
     }
 
-    const YT_PIXEL_W = 640, YT_PIXEL_H = 360;
-    // テレビ画面（iframeを貼る平面）の中心と四隅。画面はソファ側(-z)を向く。
-    // iframe左上→(+x,+y)、右上→(-x,+y)、右下→(-x,-y)、左下→(+x,-y)
-    const TV_SCREEN_CENTER_Y = TV_BOARD_H + TV_H / 2 + 0.05;
-    const TV_SCREEN_Z = TV_Z - TV_D / 2 - 0.011;
-    const TV_SCREEN_CORNERS = [
-        [ TV_SCREEN_W / 2, TV_SCREEN_CENTER_Y + TV_SCREEN_H / 2, TV_SCREEN_Z],
-        [-TV_SCREEN_W / 2, TV_SCREEN_CENTER_Y + TV_SCREEN_H / 2, TV_SCREEN_Z],
-        [-TV_SCREEN_W / 2, TV_SCREEN_CENTER_Y - TV_SCREEN_H / 2, TV_SCREEN_Z],
-        [ TV_SCREEN_W / 2, TV_SCREEN_CENTER_Y - TV_SCREEN_H / 2, TV_SCREEN_Z],
-    ];
-
-    function updateYoutubeIframe() {
-        if (!videoActive || !currentVideoId || currentVideoId === loadedVideoId) return;
-
-        if (youtubeWrap) { youtubeWrap.remove(); youtubeWrap = null; }
-
-        const wrapper = document.createElement('div');
-        wrapper.className = 'yt-wrap';
-        wrapper.style.width = YT_PIXEL_W + 'px';
-        wrapper.style.height = YT_PIXEL_H + 'px';
-        wrapper.style.visibility = 'hidden';
-
-        const iframe = document.createElement('iframe');
-        iframe.width = YT_PIXEL_W;
-        iframe.height = YT_PIXEL_H;
-        iframe.style.width = YT_PIXEL_W + 'px';
-        iframe.style.height = YT_PIXEL_H + 'px';
-        // 自動再生ポリシーに適合させるため mute=1 に設定
-        iframe.src = `https://www.youtube.com/embed/${currentVideoId}?autoplay=1&mute=1&loop=1&playlist=${currentVideoId}&controls=1&modestbranding=1&rel=0&playsinline=1&enablejsapi=1`;
-        iframe.setAttribute('allow', 'autoplay; encrypted-media');
-        wrapper.appendChild(iframe);
-
-        document.getElementById('yt-layer').appendChild(wrapper);
-        youtubeWrap = wrapper;
-        loadedVideoId = currentVideoId;
-
-        if (tvScreenMesh) {
-            tvScreenMesh.material = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, blending: THREE.NoBlending });
-        }
-        updateYoutubeOverlay();
+    function restoreStandbyScreen() {
+        if (!tvScreenMesh) return;
+        const blackMat = new THREE.MeshBasicMaterial({ color: 0x0a0a0a });
+        tvScreenMesh.material = [blackMat, blackMat, blackMat, blackMat, blackMat,
+            new THREE.MeshPhongMaterial({ map: videoTexture, color: 0xffffff })];
+        tvScreenMesh.scale.set(1, 1, 1);
+        videoActive = false;
     }
 
-    // (x,y)->(X,Y) の対応4点からホモグラフィ h[0..7] を解く（h8=1）
-    function solveHomography(src, dst) {
-        const A = [], b = [];
-        for (let i = 0; i < 4; i++) {
-            const [x, y] = src[i], [X, Y] = dst[i];
-            A.push([x, y, 1, 0, 0, 0, -X * x, -X * y]); b.push(X);
-            A.push([0, 0, 0, x, y, 1, -Y * x, -Y * y]); b.push(Y);
+    function handleLocalVideoFile(input) {
+        const file = input.files && input.files[0];
+        if (!file) return;
+        if (localVideoEl) {
+            localVideoEl.pause();
+            localVideoEl.removeAttribute('src');
+            localVideoEl.load();
+            localVideoEl.remove();
         }
-        for (let col = 0; col < 8; col++) {
-            let piv = col;
-            for (let r = col + 1; r < 8; r++) if (Math.abs(A[r][col]) > Math.abs(A[piv][col])) piv = r;
-            if (Math.abs(A[piv][col]) < 1e-12) return null;
-            [A[col], A[piv]] = [A[piv], A[col]]; [b[col], b[piv]] = [b[piv], b[col]];
-            for (let r = 0; r < 8; r++) {
-                if (r === col) continue;
-                const f = A[r][col] / A[col][col];
-                for (let c = col; c < 8; c++) A[r][c] -= f * A[col][c];
-                b[r] -= f * b[col];
+        if (localVideoUrl) URL.revokeObjectURL(localVideoUrl);
+        localVideoUrl = URL.createObjectURL(file);
+        localVideoName = file.name;
+        document.getElementById('fname').textContent = file.name;
+
+        const video = document.createElement('video');
+        video.playsInline = true;
+        video.setAttribute('playsinline', '');
+        video.setAttribute('webkit-playsinline', '');
+        // iOSのプレビュー等で自動でピクチャインピクチャ（小窓）にならないようにする。
+        // 分離要素のままだと小窓化しやすいため、見えない形でDOMにも置く。
+        video.disablePictureInPicture = true;
+        video.setAttribute('disablepictureinpicture', '');
+        if ('disableRemotePlayback' in video) video.disableRemotePlayback = true;
+        video.style.cssText = 'position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:0;';
+        video.setAttribute('aria-hidden', 'true');
+        document.body.appendChild(video);
+        // それでも小窓に入ったら即座にインラインへ戻す（iOS Safari / WKWebView対策）。
+        video.addEventListener('enterpictureinpicture', () => {
+            if (document.exitPictureInPicture) document.exitPictureInPicture().catch(() => {});
+            if (video.webkitSetPresentationMode) {
+                try { video.webkitSetPresentationMode('inline'); } catch (e) {}
             }
-        }
-        return A.map((row, i) => b[i] / row[i]);
+        });
+        video.addEventListener('webkitpresentationmodechanged', () => {
+            if (video.webkitPresentationMode === 'picture-in-picture' && video.webkitSetPresentationMode) {
+                try { video.webkitSetPresentationMode('inline'); } catch (e) {}
+            }
+        });
+        video.preload = 'auto';
+        video.setAttribute('preload', 'auto');
+        video.controls = false;
+        video.removeAttribute('controls');
+        video.setAttribute('x-webkit-airplay', 'deny');
+        video.loop = document.getElementById('localVideoLoop').checked;
+        // デフォルトは音量オン。設定を閉じる操作起点で音あり再生を試み、
+        // 端末に止められた場合だけミュート再生へ切り替える。
+        video.muted = false;
+        video.defaultMuted = false;
+        video.removeAttribute('muted');
+        video.volume = Math.pow(+document.getElementById('pVol').value / 100, 2);
+        localVideoEl = video;
+
+        let metadataLoaded = false;
+        let loadFailed = false;
+        video.addEventListener('loadedmetadata', () => {
+            metadataLoaded = true;
+            const panel = document.getElementById('ui-panel');
+            if (panel && panel.classList.contains('collapsed')) {
+                applyLocalVideoTexture();
+            }
+            setLocalVideoStatus(file.name + '（設定を閉じると再生されます）');
+            updateLocalVideoButtons();
+        });
+        video.addEventListener('error', () => {
+            if (!metadataLoaded) {
+                loadFailed = true;
+                restoreStandbyScreen();
+                setLocalVideoStatus('この形式は再生できませんでした');
+                updateLocalVideoButtons();
+                updateScene();
+            }
+        });
+        ['play', 'pause', 'volumechange', 'loadedmetadata', 'durationchange', 'timeupdate', 'seeked'].forEach(ev => video.addEventListener(ev, updateLocalVideoButtons));
+        video.addEventListener('ended', () => { localVideoReserved = false; updateLocalVideoButtons(); });
+
+        video.src = localVideoUrl;
+        // 選んだら再生を予約するだけ。設定を開いている間は待機画面のまま。
+        localVideoReserved = true;
+        setLocalVideoStatus('読み込み中…（設定を閉じると再生されます）');
+        updateLocalVideoButtons();
     }
 
-    // WebGLと同じカメラ・同じコンテナ寸法で画面四隅を投影し、iframeをその四角形へ貼る。
-    // カメラ移動・FOV変更・リサイズ・回転のたびに毎フレーム再計算するのでズレが残らない。
-    const _ytV = new THREE.Vector3();
-    function updateYoutubeOverlay() {
-        if (!youtubeWrap || !camera) return;
-        // テレビの裏側から見ている／画面平面より後ろにカメラがある場合は隠す
-        // （iframeはWebGLの下にあるが、枠の裏から透けて見えるのを防ぐ）
-        if (camera.position.z >= TV_SCREEN_Z) {
-            youtubeWrap.style.visibility = 'hidden';
-            window.__ytDebug = { visible: false, corners: null };
-            return;
-        }
-        const { width, height } = containerSize();
-        camera.updateMatrixWorld();
-        const dst = [];
-        for (const [x, y, z] of TV_SCREEN_CORNERS) {
-            _ytV.set(x, y, z).applyMatrix4(camera.matrixWorldInverse);
-            if (_ytV.z >= -0.05) { // カメラの後ろ／近すぎる
-                youtubeWrap.style.visibility = 'hidden';
-                window.__ytDebug = { visible: false, corners: null };
+    // 再生開始を確実にする。終わっていたら頭から、属性も毎回揃える。
+    function playLocalVideo() {
+        if (!localVideoEl || !localVideoUrl) return Promise.reject(new Error('no video'));
+        localVideoEl.playsInline = true;
+        localVideoEl.setAttribute('playsinline', '');
+        localVideoEl.setAttribute('webkit-playsinline', '');
+        if (localVideoEl.ended) localVideoEl.currentTime = 0;
+        const result = localVideoEl.play();
+        return result && result.catch ? result : Promise.resolve();
+    }
+
+    function isPanelCollapsed() {
+        const panel = document.getElementById('ui-panel');
+        return !!(panel && panel.classList.contains('collapsed'));
+    }
+
+    // 設定を閉じた瞬間（ユーザー操作起点）に再生を始める。
+    function startLocalVideoPlayback() {
+        if (!localVideoEl || !localVideoUrl) return;
+        if (localVideoEl.videoWidth) applyLocalVideoTexture();
+        playLocalVideo().then(() => {
+            setLocalVideoStatus(localVideoEl.muted ? '再生中（音が出ない場合は音量スライダーを動かしてください）' : '再生中');
+            updateLocalVideoButtons();
+        }).catch((err) => {
+            if (!localVideoEl.muted && err && err.name === 'NotAllowedError') {
+                localVideoEl.muted = true;
+                localVideoEl.setAttribute('muted', '');
+                playLocalVideo().then(() => {
+                    setLocalVideoStatus('再生中（音が出ない場合は音量スライダーを動かしてください）');
+                    updateLocalVideoButtons();
+                }).catch(() => {
+                    setLocalVideoStatus('再生できませんでした（設定を開いて再生ボタンを押してください）');
+                    updateLocalVideoButtons();
+                });
                 return;
             }
-            _ytV.set(x, y, z).project(camera);
-            dst.push([(_ytV.x * 0.5 + 0.5) * width, (-_ytV.y * 0.5 + 0.5) * height]);
+            setLocalVideoStatus('再生できませんでした（設定を開いて再生ボタンを押してください）');
+            updateLocalVideoButtons();
+        });
+    }
+
+    function toggleLocalVideo() {
+        if (!localVideoEl || !localVideoUrl) return;
+        if (!isPanelCollapsed() && (localVideoEl.paused || localVideoEl.ended)) {
+            // 設定を開いている間は再生せず、閉じたら始まる予約の入り切り。
+            localVideoReserved = !localVideoReserved;
+            setLocalVideoStatus(localVideoReserved ? '設定を閉じると再生されます' : '再生予約を取り消しました');
+            updateLocalVideoButtons();
+            return;
         }
-        const src = [[0, 0], [YT_PIXEL_W, 0], [YT_PIXEL_W, YT_PIXEL_H], [0, YT_PIXEL_H]];
-        const h = solveHomography(src, dst);
-        if (!h) { youtubeWrap.style.visibility = 'hidden'; return; }
-        // CSS matrix3dは列優先。X=(h0x+h1y+h2)/w, Y=(h3x+h4y+h5)/w, w=h6x+h7y+1
-        youtubeWrap.style.transform =
-            `matrix3d(${h[0]},${h[3]},0,${h[6]},${h[1]},${h[4]},0,${h[7]},0,0,1,0,${h[2]},${h[5]},0,1)`;
-        youtubeWrap.style.visibility = 'visible';
-        window.__ytDebug = { visible: true, corners: dst, width, height };
+        if (localVideoEl.paused || localVideoEl.ended) {
+            playLocalVideo().then(() => {
+                setLocalVideoStatus(localVideoEl.muted ? '再生中（音が出ない場合は音量スライダーを動かしてください）' : '再生中');
+                updateLocalVideoButtons();
+            }).catch((err) => {
+                // 音ありで止められた場合はミュートで一度だけ再試行する。
+                if (!localVideoEl.muted && err && err.name === 'NotAllowedError') {
+                    localVideoEl.muted = true;
+                    localVideoEl.setAttribute('muted', '');
+                    playLocalVideo().then(() => {
+                        setLocalVideoStatus('再生中（音が出ない場合は音量スライダーを動かしてください）');
+                        updateLocalVideoButtons();
+                    }).catch(() => {
+                        setLocalVideoStatus('再生できませんでした（もう一度再生ボタンを押してください）');
+                        updateLocalVideoButtons();
+                    });
+                    return;
+                }
+                setLocalVideoStatus('再生できませんでした（形式を確認して、もう一度押してください）');
+                updateLocalVideoButtons();
+            });
+        } else {
+            localVideoEl.pause();
+            setLocalVideoStatus('一時停止中');
+        }
+        updateLocalVideoButtons();
+    }
+
+    function stopLocalVideo() {
+        if (!localVideoEl || !localVideoUrl) return;
+        localVideoEl.pause();
+        try { localVideoEl.currentTime = 0; } catch (e) {}
+        localVideoReserved = false;
+        setLocalVideoStatus('停止しました');
+        updateLocalVideoButtons();
+    }
+
+    // 聞こえ方シミュレーターと同じシークバー・音量スライダーの操作。
+    (function bindLocalVideoPlayer() {
+        const seekEl = document.getElementById('seek');
+        const seekTo = () => {
+            if (!localVideoEl || !isFinite(localVideoEl.duration)) return null;
+            const v = +seekEl.value;
+            seekEl.style.setProperty('--pct', (v / 10) + '%');
+            document.getElementById('tCur').textContent = fmtTime((v / 1000) * localVideoEl.duration);
+            return (v / 1000) * localVideoEl.duration;
+        };
+        seekEl.addEventListener('pointerdown', () => { localVideoSeeking = true; seekEl.classList.add('dragging'); });
+        seekEl.addEventListener('input', () => { localVideoSeeking = true; seekTo(); });
+        seekEl.addEventListener('change', () => {
+            const t = seekTo();
+            if (t != null && localVideoEl) { try { localVideoEl.currentTime = t; } catch (e) {} }
+            localVideoSeeking = false; seekEl.classList.remove('dragging'); updateLocalVideoButtons();
+        });
+        ['pointerup', 'pointercancel', 'blur'].forEach(ev => seekEl.addEventListener(ev, () => seekEl.classList.remove('dragging')));
+        document.getElementById('pVol').addEventListener('input', e => {
+            const v = +e.target.value;
+            if (localVideoEl) {
+                localVideoEl.volume = Math.pow(v / 100, 2);
+                // スライダーを上げたら音が出る。0にしたらミュート。
+                localVideoEl.muted = v === 0;
+                localVideoEl.defaultMuted = v === 0;
+                if (v === 0) localVideoEl.setAttribute('muted', ''); else localVideoEl.removeAttribute('muted');
+            }
+            updateLocalVideoButtons();
+        });
+    })();
+
+    function handleLocalVideoLoop(checkbox) {
+        if (localVideoEl) localVideoEl.loop = checkbox.checked;
     }
 
     function onWindowResize() {
@@ -587,7 +785,6 @@
         applyResponsiveFraming();
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         renderer.setSize(width, height);
-        updateYoutubeOverlay();
     }
 
     function swapAB() {
@@ -607,7 +804,9 @@
         const cushionMat = new THREE.MeshPhongMaterial({ color: 0x8a99a8 }); 
         const tvBoardMat = new THREE.MeshPhongMaterial({ color: 0x3e2723 }); 
         const tvFrameMat = new THREE.MeshPhongMaterial({ color: 0x1a1a1a }); 
-        const tvScreenMat = new THREE.MeshPhongMaterial({ map: videoTexture, color: 0xffffff }); 
+        const tvBlackMat = new THREE.MeshBasicMaterial({ color: 0x0a0a0a });
+        const tvScreenMat = [tvBlackMat, tvBlackMat, tvBlackMat, tvBlackMat, tvBlackMat,
+            new THREE.MeshPhongMaterial({ map: videoTexture, color: 0xffffff })];
 
         // ソファ：座り抱っこ試作のふたり用ソファ（幅1.5m×奥行き0.82m、座面奥行き0.54m、
         // 座面高0.42m、背もたれ上端0.82m、肘掛け上端0.60m・幅0.15m、既存色）。
@@ -966,7 +1165,6 @@
     }
 
         renderer.render(scene, camera);
-        updateYoutubeOverlay();
     }
 
     function setupControls() {
