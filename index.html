@@ -121,36 +121,20 @@
         .switch-btn:active { background: #000; transform: scale(0.98); }
         .swap-btn { margin-bottom: 5px; }
 
-        /* ===== プレイヤー（聞こえ方シミュレーターと同じ形） ===== */
-        .player { margin: 6px 0 10px; padding: 10px 12px 8px; background: #fff; border: 1px solid #e5e5e5; border-radius: 12px; }
-        .player .fname { font-size: 11px; color: #777; margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 15px; }
-        .seek-wrap { position: relative; height: 18px; display: flex; align-items: center; }
-        .seek-wrap input[type=range].seek {
-            -webkit-appearance: none; appearance: none; width: 100%; height: 18px; margin: 0; padding: 0;
-            background: transparent; border: none; cursor: pointer; touch-action: none; --pct: 0%; accent-color: #f00;
+        /* ===== 再生ボタン（二重奏シミュレーターの演奏ボタンと同じ形） ===== */
+        .btn-music {
+            width: 100%; padding: 12px; border-radius: 25px; border: none;
+            background: #ffad60; color: white; font-weight: bold; font-size: 14px;
+            cursor: pointer; display: flex; align-items: center; justify-content: center;
+            gap: 8px; box-sizing: border-box; transition: all 0.2s ease; margin-top: 8px;
+            box-shadow: 0 4px 12px rgba(255, 173, 96, 0.3); -webkit-tap-highlight-color: transparent;
         }
-        .seek::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, #f00 var(--pct), #d9d9d9 var(--pct)); }
-        .seek::-moz-range-track { height: 4px; border-radius: 2px; background: #d9d9d9; }
-        .seek::-moz-range-progress { height: 4px; border-radius: 2px; background: #f00; }
-        .seek::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 0; height: 0; border-radius: 50%; background: #f00; margin-top: -4px; transition: width .12s, height .12s, margin .12s; }
-        .seek::-moz-range-thumb { width: 0; height: 0; border: none; border-radius: 50%; background: #f00; }
-        .seek-wrap:hover .seek::-webkit-slider-thumb, .seek.dragging::-webkit-slider-thumb { width: 12px; height: 12px; margin-top: -4px; }
-        .seek-wrap:hover .seek::-webkit-slider-runnable-track, .seek.dragging::-webkit-slider-runnable-track { height: 6px; }
-        .seek-wrap:hover .seek::-webkit-slider-thumb, .seek.dragging::-webkit-slider-thumb { margin-top: -3px; }
-        .seek-wrap:hover .seek::-moz-range-thumb, .seek.dragging::-moz-range-thumb { width: 12px; height: 12px; }
-        @media (hover: none) {
-            .seek::-webkit-slider-thumb { width: 12px; height: 12px; margin-top: -4px; }
-            .seek::-moz-range-thumb { width: 12px; height: 12px; }
+        .btn-music:active { transform: scale(0.98); }
+        .btn-music.playing {
+            background: #e74c3c;
+            box-shadow: 0 4px 12px rgba(231, 76, 60, 0.4);
         }
-        .seek:disabled { cursor: not-allowed; opacity: .5; }
-        .player-ctrl { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-        .pbtn { width: 38px; height: 38px; flex: none; border-radius: 50%; border: none; background: #333; color: #fff; font-size: 15px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: .15s; -webkit-tap-highlight-color: transparent; padding: 0; }
-        .pbtn:active { transform: scale(.94); background: #000; }
-        .pbtn.sub { background: #eee; color: #333; }
-        .pbtn:disabled { opacity: .4; cursor: not-allowed; }
-        .ptime { font-size: 12px; color: #555; font-variant-numeric: tabular-nums; white-space: nowrap; }
-        .pvol { margin-left: auto; display: flex; align-items: center; gap: 4px; font-size: 13px; }
-        .pvol input[type=range] { width: 70px; padding: 0; border: none; background: transparent; }
+        .btn-music:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 
         .share-btn { 
             width: 100%; padding: 12px; background: #000; color: white; border: none; border-radius: 10px; 
@@ -278,17 +262,7 @@
             <div class="input-item" style="margin-top: 5px;">
                 <span class="hint">テレビの動画（端末内のファイル）</span>
                 <input type="file" id="localVideoFile" accept="video/*" onchange="handleLocalVideoFile(this)">
-                <div id="playerBox" class="player">
-                    <div class="fname" id="fname">ファイルが選ばれていません</div>
-                    <div class="seek-wrap"><input type="range" class="seek" id="seek" min="0" max="1000" value="0" step="1" disabled aria-label="再生位置"></div>
-                    <div class="player-ctrl">
-                        <button id="pPlay" class="pbtn" disabled aria-label="再生/一時停止" onclick="toggleLocalVideo()">▶</button>
-                        <button id="pStop" class="pbtn sub" disabled aria-label="停止" onclick="stopLocalVideo()">■</button>
-                        <span class="ptime"><span id="tCur">0:00</span> / <span id="tDur">0:00</span></span>
-                        <span class="pvol" title="再生音量"><span id="pVolIcon">🔊</span><input type="range" id="pVol" min="0" max="100" value="100" aria-label="音量"></span>
-                    </div>
-                </div>
-                <label class="checkbox-container" style="margin-top: 0;"><input type="checkbox" id="localVideoLoop" checked onchange="handleLocalVideoLoop(this)">ループ再生</label>
+                <button id="btn-play-video" class="btn-music" disabled onclick="toggleLocalVideo()">▶ 動画を再生する</button>
                 <span class="hint" id="localVideoStatus" style="margin-top: 4px;">動画はアップロードされません</span>
             </div>
         </div>
@@ -357,8 +331,9 @@
 
     let videoTexture, tvScreenMesh, videoActive = false;
     let localVideoEl = null, localVideoUrl = '', localVideoTexture = null;
-    let localVideoReserved = false; // 設定を閉じたら再生する予約
-    let localVideoName = '', localVideoSeeking = false;
+    let localVideoArmed = false; // 二重奏式: 再生を予約し、設定を閉じたら1秒後に開始
+    let localVideoStartTimer = null;
+    let localVideoReady = false;
 
     const CHAIR_HEIGHT = 0.42;
     const TV_Z = 1.8, TV_BOARD_H = 0.3, TV_W = 1.2, TV_H = 0.7, TV_D = 0.05;
@@ -455,22 +430,31 @@
         window.shareToX = shareToX;
         window.handleLocalVideoFile = handleLocalVideoFile;
         window.toggleLocalVideo = toggleLocalVideo;
-        window.stopLocalVideo = stopLocalVideo;
-        window.handleLocalVideoLoop = handleLocalVideoLoop;
         window.togglePanel = () => {
             const panel = document.getElementById('ui-panel');
             const text = document.getElementById('toggle-text');
             panel.classList.toggle('collapsed');
             const collapsed = panel.classList.contains('collapsed');
             text.innerText = collapsed ? '設定を表示' : '閉じる';
-            // 二重奏式: 設定を閉じたら予約した動画の再生開始、開いたら一時停止。
+            // 二重奏式: 予約されていれば、閉じてから1秒後に再生開始。
+            // 開き直したらカウントダウンだけ取り消し（予約は維持）。
+            // 再生中に開き直したら一時停止し、閉じたら続きから再開する予約にする。
             if (collapsed) {
-                if (localVideoReserved) startLocalVideoPlayback();
+                if (localVideoArmed && localVideoEl && localVideoEl.paused && !localVideoStartTimer) {
+                    localVideoStartTimer = setTimeout(() => {
+                        localVideoStartTimer = null;
+                        if (!localVideoArmed || !localVideoEl || !localVideoEl.paused) return;
+                        localVideoArmed = false;
+                        startLocalVideoPlayback();
+                    }, 1000);
+                }
+            } else if (localVideoStartTimer) {
+                clearTimeout(localVideoStartTimer);
+                localVideoStartTimer = null;
             } else if (localVideoEl && !localVideoEl.paused && !localVideoEl.ended) {
                 localVideoEl.pause();
-                localVideoReserved = true;
-                setLocalVideoStatus('一時停止中（設定を閉じると再開されます）');
-                updateLocalVideoButtons();
+                localVideoArmed = true;
+                updateLocalVideoButton();
             }
         };
 
@@ -506,37 +490,22 @@
         if (el) el.textContent = msg;
     }
 
-    const fmtTime = sec => {
-        if (!isFinite(sec) || sec < 0) sec = 0;
-        sec = Math.floor(sec);
-        const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), ss = sec % 60;
-        return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(ss).padStart(2, '0');
-    };
-
-    function updateLocalVideoButtons() {
-        const ready = !!(localVideoEl && localVideoUrl);
-        const dur = ready && isFinite(localVideoEl.duration) ? localVideoEl.duration : 0;
-        const cur = ready ? localVideoEl.currentTime : 0;
-        const playing = ready && !localVideoEl.paused && !localVideoEl.ended;
-        const pPlay = document.getElementById('pPlay');
-        const pStop = document.getElementById('pStop');
-        const seek = document.getElementById('seek');
-        if (pPlay) { pPlay.disabled = !ready; pPlay.textContent = playing ? '⏸' : '▶'; }
-        if (pStop) pStop.disabled = !ready;
-        if (seek) {
-            seek.disabled = !ready || !dur;
-            if (!localVideoSeeking) {
-                const v = dur ? (cur / dur) * 1000 : 0;
-                seek.value = v;
-                seek.style.setProperty('--pct', (v / 10) + '%');
-            }
+    // ボタン表示は二重奏の演奏ボタンと同じ切り替え。
+    function updateLocalVideoButton() {
+        const btn = document.getElementById('btn-play-video');
+        if (!btn) return;
+        const playing = !!(localVideoEl && !localVideoEl.paused && !localVideoEl.ended);
+        btn.disabled = !localVideoReady;
+        if (playing) {
+            btn.innerText = '🛑 再生を停止する';
+            btn.classList.add('playing');
+        } else if (localVideoArmed) {
+            btn.innerText = localVideoReady ? '⏳ 設定を閉じると再生開始' : '🎬 読み込み中…';
+            btn.classList.add('playing');
+        } else {
+            btn.innerText = '▶ 動画を再生する';
+            btn.classList.remove('playing');
         }
-        const tCur = document.getElementById('tCur');
-        const tDur = document.getElementById('tDur');
-        if (tCur) tCur.textContent = fmtTime(localVideoSeeking && seek ? (+seek.value / 1000) * dur : cur);
-        if (tDur) tDur.textContent = fmtTime(dur);
-        const icon = document.getElementById('pVolIcon');
-        if (icon) icon.textContent = (ready && localVideoEl.muted) || +document.getElementById('pVol').value === 0 ? '🔇' : '🔊';
     }
 
     function applyLocalVideoTexture() {
@@ -583,8 +552,10 @@
         }
         if (localVideoUrl) URL.revokeObjectURL(localVideoUrl);
         localVideoUrl = URL.createObjectURL(file);
-        localVideoName = file.name;
-        document.getElementById('fname').textContent = file.name;
+        localVideoArmed = false;
+        localVideoReady = false;
+        if (localVideoStartTimer) { clearTimeout(localVideoStartTimer); localVideoStartTimer = null; }
+        setLocalVideoStatus('動画はアップロードされません');
 
         const video = document.createElement('video');
         video.playsInline = true;
@@ -615,43 +586,43 @@
         video.controls = false;
         video.removeAttribute('controls');
         video.setAttribute('x-webkit-airplay', 'deny');
-        video.loop = document.getElementById('localVideoLoop').checked;
+        video.loop = true; // ループは内部で常にオン（UIなし）
         // デフォルトは音量オン。設定を閉じる操作起点で音あり再生を試み、
         // 端末に止められた場合だけミュート再生へ切り替える。
         video.muted = false;
         video.defaultMuted = false;
         video.removeAttribute('muted');
-        video.volume = Math.pow(+document.getElementById('pVol').value / 100, 2);
+        video.volume = 1; // 音量は内部で常にオン（UIなし）
         localVideoEl = video;
 
         let metadataLoaded = false;
         let loadFailed = false;
         video.addEventListener('loadedmetadata', () => {
             metadataLoaded = true;
+            localVideoReady = true;
             const panel = document.getElementById('ui-panel');
             if (panel && panel.classList.contains('collapsed')) {
                 applyLocalVideoTexture();
             }
-            setLocalVideoStatus(file.name + '（設定を閉じると再生されます）');
-            updateLocalVideoButtons();
+            updateLocalVideoButton();
         });
         video.addEventListener('error', () => {
             if (!metadataLoaded) {
                 loadFailed = true;
+                localVideoReady = false;
+                localVideoArmed = false;
                 restoreStandbyScreen();
                 setLocalVideoStatus('この形式は再生できませんでした');
-                updateLocalVideoButtons();
+                updateLocalVideoButton();
                 updateScene();
             }
         });
-        ['play', 'pause', 'volumechange', 'loadedmetadata', 'durationchange', 'timeupdate', 'seeked'].forEach(ev => video.addEventListener(ev, updateLocalVideoButtons));
-        video.addEventListener('ended', () => { localVideoReserved = false; updateLocalVideoButtons(); });
+        ['play', 'pause'].forEach(ev => video.addEventListener(ev, updateLocalVideoButton));
+        video.addEventListener('ended', () => { localVideoArmed = false; updateLocalVideoButton(); });
 
         video.src = localVideoUrl;
-        // 選んだら再生を予約するだけ。設定を開いている間は待機画面のまま。
-        localVideoReserved = true;
-        setLocalVideoStatus('読み込み中…（設定を閉じると再生されます）');
-        updateLocalVideoButtons();
+        // 二重奏式: ファイルを選んだだけでは始まらない。再生ボタンで予約する。
+        updateLocalVideoButton();
     }
 
     // 再生開始を確実にする。終わっていたら頭から、属性も毎回揃える。
@@ -665,115 +636,54 @@
         return result && result.catch ? result : Promise.resolve();
     }
 
-    function isPanelCollapsed() {
-        const panel = document.getElementById('ui-panel');
-        return !!(panel && panel.classList.contains('collapsed'));
-    }
 
-    // 設定を閉じた瞬間（ユーザー操作起点）に再生を始める。
+    // 設定を閉じて1秒後（ユーザー操作起点の流れで）に再生を始める。
     function startLocalVideoPlayback() {
         if (!localVideoEl || !localVideoUrl) return;
         if (localVideoEl.videoWidth) applyLocalVideoTexture();
         playLocalVideo().then(() => {
-            setLocalVideoStatus(localVideoEl.muted ? '再生中（音が出ない場合は音量スライダーを動かしてください）' : '再生中');
-            updateLocalVideoButtons();
+            setLocalVideoStatus(localVideoEl.muted ? '音なしで再生中です' : '動画はアップロードされません');
+            updateLocalVideoButton();
         }).catch((err) => {
             if (!localVideoEl.muted && err && err.name === 'NotAllowedError') {
+                // 端末に音あり再生を止められた場合だけミュートで再試行する。
                 localVideoEl.muted = true;
                 localVideoEl.setAttribute('muted', '');
                 playLocalVideo().then(() => {
-                    setLocalVideoStatus('再生中（音が出ない場合は音量スライダーを動かしてください）');
-                    updateLocalVideoButtons();
+                    setLocalVideoStatus('音なしで再生中です');
+                    updateLocalVideoButton();
                 }).catch(() => {
-                    setLocalVideoStatus('再生できませんでした（設定を開いて再生ボタンを押してください）');
-                    updateLocalVideoButtons();
+                    localVideoArmed = true;
+                    setLocalVideoStatus('再生できませんでした');
+                    updateLocalVideoButton();
                 });
                 return;
             }
-            setLocalVideoStatus('再生できませんでした（設定を開いて再生ボタンを押してください）');
-            updateLocalVideoButtons();
+            localVideoArmed = true;
+            setLocalVideoStatus('再生できませんでした');
+            updateLocalVideoButton();
         });
     }
 
+    // 二重奏の演奏ボタンと同じ振る舞い:
+    // 再生中なら停止、予約中なら予約キャンセル、それ以外は再生を予約する。
     function toggleLocalVideo() {
-        if (!localVideoEl || !localVideoUrl) return;
-        if (!isPanelCollapsed() && (localVideoEl.paused || localVideoEl.ended)) {
-            // 設定を開いている間は再生せず、閉じたら始まる予約の入り切り。
-            localVideoReserved = !localVideoReserved;
-            setLocalVideoStatus(localVideoReserved ? '設定を閉じると再生されます' : '再生予約を取り消しました');
-            updateLocalVideoButtons();
-            return;
-        }
-        if (localVideoEl.paused || localVideoEl.ended) {
-            playLocalVideo().then(() => {
-                setLocalVideoStatus(localVideoEl.muted ? '再生中（音が出ない場合は音量スライダーを動かしてください）' : '再生中');
-                updateLocalVideoButtons();
-            }).catch((err) => {
-                // 音ありで止められた場合はミュートで一度だけ再試行する。
-                if (!localVideoEl.muted && err && err.name === 'NotAllowedError') {
-                    localVideoEl.muted = true;
-                    localVideoEl.setAttribute('muted', '');
-                    playLocalVideo().then(() => {
-                        setLocalVideoStatus('再生中（音が出ない場合は音量スライダーを動かしてください）');
-                        updateLocalVideoButtons();
-                    }).catch(() => {
-                        setLocalVideoStatus('再生できませんでした（もう一度再生ボタンを押してください）');
-                        updateLocalVideoButtons();
-                    });
-                    return;
-                }
-                setLocalVideoStatus('再生できませんでした（形式を確認して、もう一度押してください）');
-                updateLocalVideoButtons();
-            });
-        } else {
+        if (!localVideoEl || !localVideoUrl || !localVideoReady) return;
+        if (!localVideoEl.paused && !localVideoEl.ended) {
             localVideoEl.pause();
-            setLocalVideoStatus('一時停止中');
-        }
-        updateLocalVideoButtons();
-    }
-
-    function stopLocalVideo() {
-        if (!localVideoEl || !localVideoUrl) return;
-        localVideoEl.pause();
-        try { localVideoEl.currentTime = 0; } catch (e) {}
-        localVideoReserved = false;
-        setLocalVideoStatus('停止しました');
-        updateLocalVideoButtons();
-    }
-
-    // 聞こえ方シミュレーターと同じシークバー・音量スライダーの操作。
-    (function bindLocalVideoPlayer() {
-        const seekEl = document.getElementById('seek');
-        const seekTo = () => {
-            if (!localVideoEl || !isFinite(localVideoEl.duration)) return null;
-            const v = +seekEl.value;
-            seekEl.style.setProperty('--pct', (v / 10) + '%');
-            document.getElementById('tCur').textContent = fmtTime((v / 1000) * localVideoEl.duration);
-            return (v / 1000) * localVideoEl.duration;
-        };
-        seekEl.addEventListener('pointerdown', () => { localVideoSeeking = true; seekEl.classList.add('dragging'); });
-        seekEl.addEventListener('input', () => { localVideoSeeking = true; seekTo(); });
-        seekEl.addEventListener('change', () => {
-            const t = seekTo();
-            if (t != null && localVideoEl) { try { localVideoEl.currentTime = t; } catch (e) {} }
-            localVideoSeeking = false; seekEl.classList.remove('dragging'); updateLocalVideoButtons();
-        });
-        ['pointerup', 'pointercancel', 'blur'].forEach(ev => seekEl.addEventListener(ev, () => seekEl.classList.remove('dragging')));
-        document.getElementById('pVol').addEventListener('input', e => {
-            const v = +e.target.value;
-            if (localVideoEl) {
-                localVideoEl.volume = Math.pow(v / 100, 2);
-                // スライダーを上げたら音が出る。0にしたらミュート。
-                localVideoEl.muted = v === 0;
-                localVideoEl.defaultMuted = v === 0;
-                if (v === 0) localVideoEl.setAttribute('muted', ''); else localVideoEl.removeAttribute('muted');
+            try { localVideoEl.currentTime = 0; } catch (e) {}
+            localVideoArmed = false;
+            setLocalVideoStatus('動画はアップロードされません');
+        } else if (localVideoArmed) {
+            localVideoArmed = false;
+            if (localVideoStartTimer) {
+                clearTimeout(localVideoStartTimer);
+                localVideoStartTimer = null;
             }
-            updateLocalVideoButtons();
-        });
-    })();
-
-    function handleLocalVideoLoop(checkbox) {
-        if (localVideoEl) localVideoEl.loop = checkbox.checked;
+        } else {
+            localVideoArmed = true;
+        }
+        updateLocalVideoButton();
     }
 
     function onWindowResize() {
